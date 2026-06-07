@@ -8,3 +8,9 @@ server:
 central-server:
   base-url: http://localhost:18080
   timeout-ms: 3000
+
+traffic:
+  mode: NORMAL
+  request-count: 10
+  seat-id-start: 21023
+  interval-ms: 300
