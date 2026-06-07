@@ -1,0 +1,6 @@
+spring:
+  application:
+    name: request-server
+
+server:
+  port: 18081
