@@ -22,6 +22,11 @@ public class NormalTrafficRunner {
 		long seatIdStart = trafficProperties.seatIdStart();
 		long intervalMs = trafficProperties.intervalMs();
 
+		int successCount = 0;
+		int failureCount = 0;
+		long totalElapsedMs = 0;
+		long maxElapsedMs = 0;
+
 		log.info("NORMAL 모드 시작 - requestCount={}, seatIdStart={}, intervalMs={}",
 			requestCount, seatIdStart, intervalMs);
 
@@ -32,10 +37,20 @@ public class NormalTrafficRunner {
 			try {
 				CentralServerResponse response = centralServerClient.holdSeat(seatId);
 				long elapsedMs = (System.nanoTime() - startedAt) / 1_000_000;
+
+				successCount++;
+				totalElapsedMs += elapsedMs;
+				maxElapsedMs = Math.max(maxElapsedMs, elapsedMs);
+
 				log.info("NORMAL 요청 성공 - requestIndex={}, seatId={}, statusCode={}, elapsedMs={}",
 					i + 1, seatId, response.statusCode(), elapsedMs);
 			} catch (Exception e) {
 				long elapsedMs = (System.nanoTime() - startedAt) / 1_000_000;
+
+				failureCount++;
+				totalElapsedMs += elapsedMs;
+				maxElapsedMs = Math.max(maxElapsedMs, elapsedMs);
+
 				log.warn("NORMAL 요청 실패 - requestIndex={}, seatId={}, elapsedMs={}, message={}",
 					i + 1, seatId, elapsedMs, e.getMessage());
 			}
@@ -43,7 +58,19 @@ public class NormalTrafficRunner {
 			sleep(intervalMs);
 		}
 
-		log.info("NORMAL 모드 종료 - requestCount={}", requestCount);
+		long averageElapsedMs = requestCount > 0
+			? totalElapsedMs / requestCount
+			: 0;
+
+		log.info(
+			"NORMAL 모드 종료 - requestCount={}, successCount={}, failureCount={}, averageElapsedMs={}, maxElapsedMs={}",
+			requestCount,
+			successCount,
+			failureCount,
+			averageElapsedMs,
+			maxElapsedMs
+		);
+
 	}
 
 	private void sleep(long intervalMs) {
