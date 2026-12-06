@@ -6,6 +6,7 @@ import org.springframework.stereotype.Component;
 
 import com.ticketrush.requestserver.config.TrafficProperties;
 import com.ticketrush.requestserver.mode.BurstTrafficRunner;
+import com.ticketrush.requestserver.mode.MaliciousTrafficRunner;
 import com.ticketrush.requestserver.mode.NormalTrafficRunner;
 import com.ticketrush.requestserver.mode.TrafficMode;
 
@@ -18,6 +19,7 @@ public class TrafficRunner implements ApplicationRunner {
 	private final TrafficProperties trafficProperties;
 	private final NormalTrafficRunner normalTrafficRunner;
 	private final BurstTrafficRunner burstTrafficRunner;
+	private final MaliciousTrafficRunner maliciousTrafficRunner;
 
 	@Override
 	public void run(ApplicationArguments args) throws Exception {
@@ -26,6 +28,9 @@ public class TrafficRunner implements ApplicationRunner {
 			return;
 		} else if (trafficProperties.mode() == TrafficMode.BURST) {
 			burstTrafficRunner.run();
+			return;
+		} else if (trafficProperties.mode() == TrafficMode.MALICIOUS) {
+			maliciousTrafficRunner.run();
 			return;
 		}
 
