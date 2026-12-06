@@ -79,12 +79,22 @@ services:
       DB_NAME: ticket
       DB_USERNAME: root
       DB_PASSWORD: rootpassword
+      DB_SLAVE1_HOST: mysql-slave-1
+      DB_SLAVE2_HOST: mysql-slave-2
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
     ports:
       - "18080:8080"
     networks:
       - ticket-network
     depends_on:
       mysql-master:
+        condition: service_healthy
+      mysql-slave-1:
+        condition: service_started
+      mysql-slave-2:
+        condition: service_started
+      redis:
         condition: service_healthy
 
   prometheus:

@@ -1,0 +1,5 @@
+# 정상 트래픽: 서로 다른 좌석을 일정 간격으로 순차 점유한다.
+traffic:
+  mode: NORMAL
+  request-count: 10
+  interval-ms: 300

@@ -1,0 +1,5 @@
+# 오픈런 트래픽: 서로 다른 좌석에 요청을 한꺼번에 보낸다.
+traffic:
+  mode: BURST
+  request-count: 100
+  concurrency: 100
