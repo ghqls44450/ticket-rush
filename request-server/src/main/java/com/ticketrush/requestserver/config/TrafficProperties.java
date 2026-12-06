@@ -9,6 +9,7 @@ public record TrafficProperties(
 	TrafficMode mode,
 	int requestCount,
 	long seatIdStart,
-	long intervalMs
+	long intervalMs,
+	int concurrency
 ) {
 }

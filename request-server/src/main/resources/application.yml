@@ -10,7 +10,8 @@ central-server:
   timeout-ms: 3000
 
 traffic:
-  mode: NORMAL
+  mode: NORMAL # NORMAL, BURST
   request-count: 10
   seat-id-start: 21023
   interval-ms: 300
+  concurrency: 10 # BURST 전용. 0 이하이거나 생략하면 request-count만큼 동시에 출발

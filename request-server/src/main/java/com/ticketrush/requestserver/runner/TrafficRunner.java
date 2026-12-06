@@ -5,6 +5,7 @@ import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;
 
 import com.ticketrush.requestserver.config.TrafficProperties;
+import com.ticketrush.requestserver.mode.BurstTrafficRunner;
 import com.ticketrush.requestserver.mode.NormalTrafficRunner;
 import com.ticketrush.requestserver.mode.TrafficMode;
 
@@ -16,11 +17,15 @@ public class TrafficRunner implements ApplicationRunner {
 
 	private final TrafficProperties trafficProperties;
 	private final NormalTrafficRunner normalTrafficRunner;
+	private final BurstTrafficRunner burstTrafficRunner;
 
 	@Override
 	public void run(ApplicationArguments args) throws Exception {
 		if (trafficProperties.mode() == TrafficMode.NORMAL) {
 			normalTrafficRunner.run();
+			return;
+		} else if (trafficProperties.mode() == TrafficMode.BURST) {
+			burstTrafficRunner.run();
 			return;
 		}
 
