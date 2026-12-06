@@ -15,12 +15,12 @@ app:
         password: ${DB_PASSWORD:rootpassword}
         driver-class-name: com.mysql.cj.jdbc.Driver
       slave1:
-        url: jdbc:mysql://${DB_SLAVE1_HOST:mysql-slave1}:${DB_PORT:3306}/${DB_NAME:ticket}?serverTimezone=Asia/Seoul&characterEncoding=UTF-8
+        url: jdbc:mysql://${DB_SLAVE1_HOST:mysql-slave-1}:${DB_SLAVE1_PORT:3306}/${DB_NAME:ticket}?serverTimezone=Asia/Seoul&characterEncoding=UTF-8
         username: ${DB_USERNAME:root}
         password: ${DB_PASSWORD:rootpassword}
         driver-class-name: com.mysql.cj.jdbc.Driver
       slave2:
-        url: jdbc:mysql://${DB_SLAVE2_HOST:mysql-slave2}:${DB_PORT:3306}/${DB_NAME:ticket}?serverTimezone=Asia/Seoul&characterEncoding=UTF-8
+        url: jdbc:mysql://${DB_SLAVE2_HOST:mysql-slave-2}:${DB_SLAVE2_PORT:3306}/${DB_NAME:ticket}?serverTimezone=Asia/Seoul&characterEncoding=UTF-8
         username: ${DB_USERNAME:root}
         password: ${DB_PASSWORD:rootpassword}
         driver-class-name: com.mysql.cj.jdbc.Driver
