@@ -14,10 +14,13 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import com.ticketrush.centralserver.infrastructure.cache.SeatHoldCacheRepository;
+import com.ticketrush.centralserver.infrastructure.metrics.SeatHoldMetrics;
 import com.ticketrush.centralserver.infrastructure.persistence.mapper.SeatQueryMapper;
 import com.ticketrush.centralserver.infrastructure.persistence.model.SeatRow;
 import com.ticketrush.centralserver.support.exception.ApiException;
 import com.ticketrush.centralserver.support.exception.ErrorCode;
+
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 
 @ExtendWith(MockitoExtension.class)
 class SeatHoldServiceTest {
@@ -30,14 +33,22 @@ class SeatHoldServiceTest {
 	@Mock
 	private SeatHoldCacheRepository seatHoldCacheRepository;
 
+	private SimpleMeterRegistry meterRegistry;
+
 	private SeatHoldService seatHoldService;
 
 	@BeforeEach
 	void setUp() {
+		meterRegistry = new SimpleMeterRegistry();
 		seatHoldService = new SeatHoldService(
 			seatQueryMapper,
-			seatHoldCacheRepository
+			seatHoldCacheRepository,
+			new SeatHoldMetrics(meterRegistry)
 		);
+	}
+
+	private double holdAttempts(String result) {
+		return meterRegistry.get("seat.hold.attempts").tag("result", result).counter().count();
 	}
 
 	@Test
@@ -51,6 +62,8 @@ class SeatHoldServiceTest {
 
 		verify(seatHoldCacheRepository, times(1))
 			.saveHold(1L, SEAT_HOLD_TTL);
+		assertEquals(1.0, holdAttempts("success"));
+		assertEquals(0.0, holdAttempts("rejected"));
 	}
 
 	@Test
@@ -69,5 +82,24 @@ class SeatHoldServiceTest {
 
 		verify(seatHoldCacheRepository, never())
 			.saveHold(anyLong(), any(Duration.class));
+		assertEquals(1.0, holdAttempts("rejected"));
+		assertEquals(0.0, holdAttempts("success"));
+	}
+
+	@Test
+	@DisplayName("존재하지 않는 좌석 점유 시 not_found 지표를 남긴다")
+	void 존재하지_않는_좌석_점유_시_not_found_지표_기록() {
+
+		when(seatQueryMapper.holdSeatIfAvailable(999L))
+			.thenReturn(0);
+		when(seatQueryMapper.findById(999L))
+			.thenReturn(Optional.empty());
+
+		ApiException exception = assertThrows(ApiException.class,
+			() -> seatHoldService.holdSeat(999L));
+
+		assertEquals(ErrorCode.SEAT_NOT_FOUND, exception.getErrorCode());
+		assertEquals(1.0, holdAttempts("not_found"));
+		assertEquals(0.0, holdAttempts("rejected"));
 	}
 }
