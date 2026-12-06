@@ -1,17 +1,18 @@
 spring:
   application:
     name: request-server
-
-server:
-  port: 18081
+  main:
+    # 트래픽 생성 후 바로 종료되는 실행형 도구라 웹 서버를 띄우지 않는다.
+    web-application-type: none
 
 central-server:
   base-url: http://localhost:18080
   timeout-ms: 3000
 
+# 공통 기본값. 모드별 값은 application-{normal|burst|malicious}.yml 프로필에서 덮어쓴다.
 traffic:
   mode: NORMAL # NORMAL, BURST, MALICIOUS
   request-count: 10
-  seat-id-start: 21023 # MALICIOUS는 이 좌석 하나만 반복 요청
-  interval-ms: 300
-  concurrency: 10 # BURST, MALICIOUS 전용. 0 이하이거나 생략하면 request-count만큼 동시에 출발
+  seat-id-start: 21023 # NORMAL/BURST는 여기서부터 1씩 증가, MALICIOUS는 이 좌석 하나만 요청
+  interval-ms: 300 # NORMAL 전용. 요청 사이 대기 시간
+  concurrency: 0 # BURST, MALICIOUS 전용. 0 이하이면 request-count만큼 동시에 출발

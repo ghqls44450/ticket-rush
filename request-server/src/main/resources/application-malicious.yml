@@ -1,0 +1,6 @@
+# 동일 좌석 경쟁: 한 좌석에 요청을 한꺼번에 보내 중복 점유가 없는지 확인한다.
+# 기대 결과: successCount=1, rejectedCount=request-count-1, failureCount=0
+traffic:
+  mode: MALICIOUS
+  request-count: 100
+  concurrency: 100
