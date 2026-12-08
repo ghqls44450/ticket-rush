@@ -11,6 +11,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
 
+import com.zaxxer.hikari.HikariDataSource;
+
 @Configuration
 public class DataSourceConfig {
 
@@ -22,9 +24,7 @@ public class DataSourceConfig {
 
 	@Bean
 	public DataSource masterDataSource() {
-		return masterDataSourceProperties()
-			.initializeDataSourceBuilder()
-			.build();
+		return hikariDataSource(masterDataSourceProperties(), "master");
 	}
 
 	@Bean
@@ -35,9 +35,7 @@ public class DataSourceConfig {
 
 	@Bean
 	public DataSource slave1DataSource() {
-		return slave1DataSourceProperties()
-			.initializeDataSourceBuilder()
-			.build();
+		return hikariDataSource(slave1DataSourceProperties(), "slave1");
 	}
 
 	@Bean
@@ -48,9 +46,7 @@ public class DataSourceConfig {
 
 	@Bean
 	public DataSource slave2DataSource() {
-		return slave2DataSourceProperties()
-			.initializeDataSourceBuilder()
-			.build();
+		return hikariDataSource(slave2DataSourceProperties(), "slave2");
 	}
 
 	@Bean
@@ -67,6 +63,18 @@ public class DataSourceConfig {
 		routingDataSource.setDefaultTargetDataSource(masterDataSource());
 
 		return routingDataSource;
+	}
+
+	/*
+	HikariCP 풀 이름을 지정해 hikaricp_connections_*{pool="master|slave1|slave2"} 지표로 DB별 커넥션 상태를 구분한다.
+	 */
+	private DataSource hikariDataSource(DataSourceProperties properties, String poolName) {
+		HikariDataSource dataSource = properties
+			.initializeDataSourceBuilder()
+			.type(HikariDataSource.class)
+			.build();
+		dataSource.setPoolName(poolName);
+		return dataSource;
 	}
 
 }
