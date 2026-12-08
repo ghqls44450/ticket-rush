@@ -118,6 +118,8 @@ services:
       GF_SECURITY_ADMIN_PASSWORD: admin
     volumes:
       - ./infra/grafana/datasource.yml:/etc/grafana/provisioning/datasources/datasource.yml
+      - ./infra/grafana/dashboard-provider.yml:/etc/grafana/provisioning/dashboards/dashboard-provider.yml
+      - ./infra/grafana/dashboards:/etc/grafana/dashboards
       - grafana-data:/var/lib/grafana
     networks:
       - ticket-network
