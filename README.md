@@ -195,11 +195,84 @@ MALICIOUS 모드 종료 - requestCount=100, targetSeatId=21023, successCount=1, 
 `MALICIOUS`에서 `successCount`가 2 이상이면 중복 점유가 발생한 것이므로 `ERROR` 로그를 남긴다.
 `successCount`가 0이면 대상 좌석이 이미 `HELD`/`CONFIRMED` 상태였을 가능성이 크다. 점유된 좌석은 스케줄러가 5분 경과 후(1분 주기) `AVAILABLE`로 복구하므로, 바로 다시 실험하려면 `traffic.seat-id-start`를 바꾼다.
 
-### 모니터링 확인
+## 모니터링 (Prometheus, Grafana)
 
-Prometheus는 Compose 네트워크 안의 `central-server:8080`을 scrape target으로 사용한다.
+`docker compose up` 시 Prometheus datasource와 대시보드가 자동으로 생성된다. 별도 설정은 필요 없다.
 
-```bash
-open http://localhost:9090
-open http://localhost:3000
-```
+| 도구 | 주소 | 비고 |
+|---|---|---|
+| Grafana | http://localhost:3000 | `admin` / `admin`. 비밀번호 변경 화면은 Skip 가능 |
+| Prometheus | http://localhost:9090 | `Status > Targets`에서 `central-server`가 `UP`인지 확인 |
+| 원본 지표 | http://localhost:18080/actuator/prometheus | central-server가 노출하는 지표 |
+
+대시보드는 Grafana `Dashboards > Ticket Rush > Ticket Rush - 좌석 점유 트래픽`에 있다.
+
+### 구성 파일
+
+| 파일 | 역할 |
+|---|---|
+| `infra/prometheus/prometheus.yml` | scrape 대상. `central-server`는 짧은 BURST를 잡기 위해 5초 주기로 수집 |
+| `infra/grafana/datasource.yml` | Prometheus datasource. uid를 `prometheus`로 고정하고 `timeInterval: 5s`로 수집 주기를 알려준다 |
+| `infra/grafana/dashboard-provider.yml` | `/etc/grafana/dashboards`의 JSON을 `Ticket Rush` 폴더로 불러온다 |
+| `infra/grafana/dashboards/ticket-rush-overview.json` | 대시보드 정의 |
+
+Grafana UI에서 대시보드를 고쳐도 저장은 되지만, 다음 provisioning 때 JSON 파일 내용으로 되돌아갈 수 있다.
+유지할 변경은 `Share > Export`로 JSON을 받아 파일에 반영한다.
+
+### 패널 읽는 법
+
+| 영역 | 패널 | 보는 것 |
+|---|---|---|
+| 좌석 점유 결과 | 점유 성공 / 점유 거절 / 좌석 없음 / 5xx 응답 | central-server 시작 이후 **누적** 건수. 실행 전후 값의 차이가 이번 실행 결과다 |
+| 처리량과 응답 시간 | TPS (API별) | 초당 요청 수. actuator 요청은 제외 |
+| | 좌석 점유 API 응답 시간 | `POST /api/v1/seats/{seatId}/hold`의 P50/P95/P99 (`histogram_quantile`) |
+| | 응답 상태 코드별 비율 | 2xx/4xx/5xx 응답 수. 점유 거절은 400으로 잡힌다 |
+| | 좌석 점유 결과 추이 (초당) | `seat_hold_attempts_total`의 결과별(success/rejected/not_found) 초당 증가량 |
+| DB 커넥션과 Redis | HikariCP 커넥션 (active / pending) | 풀(`master`, `slave1`, `slave2`)별 사용 중·대기 커넥션 수 |
+| | HikariCP 커넥션 획득 시간 (평균) | 커넥션을 얻기까지 기다린 시간. 풀 고갈의 신호 |
+| | Redis 명령 처리량 / 평균 지연 | Lettuce 클라이언트 기준 명령 수와 지연 |
+| JVM | CPU 사용률 / JVM 스레드 | 프로세스 CPU와 live 스레드 수 |
+
+HTTP 상태코드만으로는 "이미 점유된 좌석이라 거절"과 "잘못된 요청"이 모두 400이라 구분되지 않는다.
+비즈니스 결과는 `seat_hold_attempts_total{result="success|rejected|not_found"}` counter로 본다.
+
+### 실험 절차
+
+1. 스택을 띄우고 상태를 확인한다.
+
+   ```bash
+   docker compose up -d --build
+   curl http://localhost:18080/actuator/health
+   ```
+
+2. **워밍업을 한 번 실행한다.** central-server를 (재)시작한 직후에는 HTTP 지표가 첫 요청 때 처음 생겨서, 첫 실행분이 TPS와 응답 시간 그래프에 잡히지 않는다.
+
+   ```bash
+   cd request-server
+   ./gradlew bootRun --args='--spring.profiles.active=normal'
+   ```
+
+3. 대시보드 우측 상단 시간 범위를 `Last 15 minutes`(기본값)로 두고, 누적 패널의 현재 값을 적어 둔다.
+4. 확인할 모드를 실행한다. 이미 점유된 좌석과 겹치지 않도록 `traffic.seat-id-start`를 바꿔 가며 실행한다.
+
+   ```bash
+   ./gradlew bootRun --args='--spring.profiles.active=burst --traffic.seat-id-start=40001 --traffic.request-count=2000 --traffic.concurrency=100'
+   ./gradlew bootRun --args='--spring.profiles.active=malicious --traffic.seat-id-start=45001 --traffic.request-count=300'
+   ```
+
+5. 5~10초 뒤(다음 scrape 이후) 대시보드에서 확인한다.
+
+| 모드 | 확인 기준 |
+|---|---|
+| `NORMAL` | TPS가 낮고 일정하다. P95가 기준선이 된다 |
+| `BURST` | 점유 성공 누적이 `request-count`만큼 늘어난다. TPS 봉우리, P95/P99, master 커넥션 획득 시간을 본다 |
+| `MALICIOUS` | 점유 성공 누적이 **정확히 1** 늘고, 점유 거절 누적이 `request-count - 1` 늘어난다. 성공이 2 이상 늘면 중복 점유다 |
+
+참고로 로컬(Apple Silicon, Docker Desktop)에서 BURST 2,000건(concurrency 100)을 보냈을 때 TPS 최대 약 153 req/s, 점유 API P50 89ms, P95 281ms, P99 432ms, master 커넥션 획득 시간 평균 최대 약 97ms였다.
+
+### 알아둘 점
+
+- **HikariCP active/pending은 거의 0으로 보일 수 있다.** 5초마다 그 순간의 값만 수집하므로 1초 안에 끝나는 부하는 놓친다. 커넥션 경합은 "커넥션 획득 시간" 패널로 판단한다.
+- **누적 패널은 `increase()`가 아니라 counter 원값을 보여준다.** `increase()`는 구간 끝을 보간해 실제 건수보다 크게 나올 수 있어서다. central-server를 재시작하면 0부터 다시 센다.
+- **`slave2` 풀은 사용되지 않는다.** 현재 `RoutingDataSource`의 SLAVE가 `slave1`만 가리킨다.
+- 풀 이름을 지정하기 전의 `HikariPool-1/2/3` 시계열이 Prometheus 보관 기간 동안 남아 있을 수 있다. 대시보드는 `pool` 라벨로 구분하므로 무시해도 된다.

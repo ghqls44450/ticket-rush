@@ -4,7 +4,9 @@ global:
 
 scrape_configs:
   # ===== Spring Boot Actuator 메트릭 수집 =====
+  # 1초 안팎으로 끝나는 BURST/MALICIOUS 실행도 그래프에 드러나도록 central-server만 5초 주기로 수집한다.
   - job_name: 'central-server'
+    scrape_interval: 5s
     metrics_path: '/actuator/prometheus'
     static_configs:
       - targets: ['central-server:8080']
