@@ -275,4 +275,11 @@ HTTP 상태코드만으로는 "이미 점유된 좌석이라 거절"과 "잘못�
 - **HikariCP active/pending은 거의 0으로 보일 수 있다.** 5초마다 그 순간의 값만 수집하므로 1초 안에 끝나는 부하는 놓친다. 커넥션 경합은 "커넥션 획득 시간" 패널로 판단한다.
 - **누적 패널은 `increase()`가 아니라 counter 원값을 보여준다.** `increase()`는 구간 끝을 보간해 실제 건수보다 크게 나올 수 있어서다. central-server를 재시작하면 0부터 다시 센다.
 - **`slave2` 풀은 사용되지 않는다.** 현재 `RoutingDataSource`의 SLAVE가 `slave1`만 가리킨다.
+- **초당 그래프는 짧은 부하를 낮게 보여준다.** `rate`가 `$__rate_interval`(약 20초) 구간의 평균이라, 1초 안에 끝난 요청도 그 구간에 나눠 잡힌다. 예를 들어 MALICIOUS 300건이 0.4초 만에 끝나도 rejected는 약 20 ops/s로 보인다. 실제 건수는 누적 패널의 차이로 본다.
+- **Grafana에 `Ticket Rush` 폴더만 있고 대시보드가 없으면 컨테이너를 다시 만든다.** 오래 떠 있던 grafana 컨테이너는 브랜치 전환 등으로 `infra/grafana/dashboards` 폴더가 지워졌다 다시 생기면 예전 폴더를 계속 바라본다. 이때 폴더가 비어 보여서 provisioning이 대시보드를 지운다(`disableDeletion: false`). 볼륨(`grafana-data`)은 유지된다.
+
+  ```bash
+  docker compose up -d --force-recreate grafana
+  ```
+
 - 풀 이름을 지정하기 전의 `HikariPool-1/2/3` 시계열이 Prometheus 보관 기간 동안 남아 있을 수 있다. 대시보드는 `pool` 라벨로 구분하므로 무시해도 된다.
