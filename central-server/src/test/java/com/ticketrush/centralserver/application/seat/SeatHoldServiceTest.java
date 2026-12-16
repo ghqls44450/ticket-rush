@@ -46,7 +46,7 @@ class SeatHoldServiceTest {
 		when(seatHoldExecutor.strategy()).thenReturn(STRATEGY);
 		seatHoldService = new SeatHoldService(
 			List.of(seatHoldExecutor),
-			new SeatHoldProperties(STRATEGY),
+			new SeatHoldProperties(STRATEGY, 3, Duration.ofSeconds(3)),
 			seatHoldCacheRepository,
 			new SeatHoldMetrics(meterRegistry)
 		);
@@ -116,7 +116,7 @@ class SeatHoldServiceTest {
 
 		assertThrows(IllegalStateException.class, () -> new SeatHoldService(
 			List.of(),
-			new SeatHoldProperties(STRATEGY),
+			new SeatHoldProperties(STRATEGY, 3, Duration.ofSeconds(3)),
 			seatHoldCacheRepository,
 			new SeatHoldMetrics(meterRegistry)
 		));
