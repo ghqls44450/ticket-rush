@@ -26,7 +26,7 @@
 ### 1. 동시성 제어
 
 같은 좌석에 대한 중복 예매를 방지하기 위해
-상태 전이와 락 전략을 비교하고 적용한다.
+상태 전이와 락 전략을 비교하고 적용한다. ([좌석 점유 락 전략](#좌석-점유-락-전략))
 
 ### 2. 읽기/쓰기 분리
 
@@ -126,6 +126,51 @@ Compose로 띄운 `central-server` 컨테이너가 `18080`을 쓰고 있다면 �
 | `DB_SLAVE2_HOST`, `DB_SLAVE2_PORT` | `mysql-slave-2`, `3306` | Slave 2 접속 정보 |
 | `REDIS_HOST`, `REDIS_PORT` | `localhost`, `6379` | Redis 접속 정보 |
 
+## 좌석 점유 락 전략
+
+좌석 점유(`POST /api/v1/seats/{seatId}/hold`)의 동시성 제어 방식을 설정으로 바꿔 가며 비교할 수 있다.
+전략은 central-server 시작 때 한 번 정해지고, 시작 로그에 `좌석 점유 락 전략 - {전략}`으로 찍힌다.
+
+| 전략 | 동작 | 경쟁에서 진 요청 |
+|---|---|---|
+| `CONDITIONAL_UPDATE` (기본) | `UPDATE ... WHERE status = 'AVAILABLE'` 한 번으로 검사와 변경을 같이 한다 | 0건 UPDATE로 바로 거절 |
+| `PESSIMISTIC` | `SELECT ... FOR UPDATE`로 행을 잠그고 상태를 검사한 뒤 바꾼다 | 앞 트랜잭션이 끝날 때까지 기다렸다가 HELD를 보고 거절 |
+| `OPTIMISTIC` | 잠금 없이 `version`을 읽고 `UPDATE ... WHERE version = 읽은값`으로 바꾼다 | version이 달라 0건이면 다시 읽어 재시도(기본 3회). HELD를 보거나 재시도를 다 쓰면 거절 |
+| `REDIS_LOCK` | Redis `SET seat:lock:{id} NX`로 락을 얻은 요청만 DB를 검사하고 바꾼다. 커밋 뒤 내 token일 때만 락을 푼다 | 락을 못 얻으면 기다리지 않고 거절 |
+
+`OPTIMISTIC`은 의도적으로 트랜잭션 없이 실행한다. MySQL 기본 격리 수준(REPEATABLE READ)에서는 한 트랜잭션 안에서 다시 읽어도 처음 읽은 스냅샷이 보여서, 재시도해도 계속 예전 version을 읽기 때문이다.
+
+### 전략 바꾸기
+
+```bash
+SEAT_HOLD_LOCK_STRATEGY=OPTIMISTIC docker compose up -d --build central-server
+docker compose logs central-server | grep "락 전략"
+```
+
+변수 없이 다시 띄우면 `CONDITIONAL_UPDATE`로 돌아간다.
+
+| 환경 변수 | 설정 키 | 기본값 |
+|---|---|---|
+| `SEAT_HOLD_LOCK_STRATEGY` | `app.seat-hold.lock-strategy` | `CONDITIONAL_UPDATE` |
+| `SEAT_HOLD_OPTIMISTIC_MAX_RETRIES` | `app.seat-hold.optimistic-max-retries` | `3` |
+| `SEAT_HOLD_REDIS_LOCK_TTL` | `app.seat-hold.redis-lock-ttl` | `3s` |
+
+docker compose로 넘기는 것은 `SEAT_HOLD_LOCK_STRATEGY`뿐이다. 나머지는 central-server를 직접 실행할 때 쓴다.
+
+### 기존 DB에 `version` 컬럼 추가
+
+`OPTIMISTIC`은 `seat.version` 컬럼을 쓴다. `init.sql`에는 들어 있지만, 그 전에 만든 MySQL 볼륨에는 없으므로 master에서 한 번 실행한다. (slave에는 복제된다)
+
+```bash
+docker compose exec mysql-master mysql -uroot -prootpassword ticket \
+  -e "ALTER TABLE seat ADD COLUMN version BIGINT NOT NULL DEFAULT 0 AFTER held_at, ALGORITHM=INSTANT"
+```
+
+### 검증
+
+- `SeatHoldConcurrencyTest`가 네 전략 각각에 30개 스레드로 같은 좌석을 동시에 점유해, 성공 1건, 거절 29건, `version` 1, Redis 락 키 없음을 확인한다. 실제 MySQL과 Redis가 필요하다.
+- 대시보드의 "락 전략 비교" 줄에서 전략별 결과와 락 충돌 수(`seat_hold_lock_conflicts_total`)를 본다.
+
 ## 트래픽 생성 (request-server)
 
 `request-server`는 중앙 서버의 좌석 점유 API(`POST /api/v1/seats/{seatId}/hold`)를 호출해 트래픽 패턴을 재현하는 실행형 도구다.
@@ -224,6 +269,8 @@ Grafana UI에서 대시보드를 고쳐도 저장은 되지만, 다음 provision
 | 영역 | 패널 | 보는 것 |
 |---|---|---|
 | 좌석 점유 결과 | 점유 성공 / 점유 거절 / 좌석 없음 / 5xx 응답 | central-server 시작 이후 **누적** 건수. 실행 전후 값의 차이가 이번 실행 결과다 |
+| 락 전략 비교 | 전략별 점유 결과 / 전략별 락 충돌 (누적) | `strategy` 라벨로 나눈 누적 건수. 전략을 바꿔 재시작해도 이전 전략 값은 시간 범위 안에서 마지막 값으로 남는다 |
+| | 락 충돌 추이 (초당) | OPTIMISTIC은 version 불일치(재시도마다 1), REDIS_LOCK은 락 획득 실패. 나머지 두 전략은 항상 0 |
 | 처리량과 응답 시간 | TPS (API별) | 초당 요청 수. actuator 요청은 제외 |
 | | 좌석 점유 API 응답 시간 | `POST /api/v1/seats/{seatId}/hold`의 P50/P95/P99 (`histogram_quantile`) |
 | | 응답 상태 코드별 비율 | 2xx/4xx/5xx 응답 수. 점유 거절은 400으로 잡힌다 |
@@ -234,7 +281,7 @@ Grafana UI에서 대시보드를 고쳐도 저장은 되지만, 다음 provision
 | JVM | CPU 사용률 / JVM 스레드 | 프로세스 CPU와 live 스레드 수 |
 
 HTTP 상태코드만으로는 "이미 점유된 좌석이라 거절"과 "잘못된 요청"이 모두 400이라 구분되지 않는다.
-비즈니스 결과는 `seat_hold_attempts_total{result="success|rejected|not_found"}` counter로 본다.
+비즈니스 결과는 `seat_hold_attempts_total{strategy, result="success|rejected|not_found"}` counter로 본다.
 
 ### 실험 절차
 
