@@ -67,8 +67,8 @@ jobs:
           docker pull mysql:8.0
           docker save mysql:8.0 -o /tmp/docker-image-cache/mysql-8.0.tar
 
-      - name: Start MySQL
-        run: docker compose up -d mysql-master
+      - name: Start MySQL and Redis
+        run: docker compose up -d mysql-master redis
 
       - name: Wait for MySQL
         run: |
@@ -81,6 +81,19 @@ jobs:
           done
 
           docker compose logs mysql-master
+          exit 1
+
+      - name: Wait for Redis
+        run: |
+          for i in {1..15}; do
+            if docker compose exec -T redis redis-cli ping | grep -q PONG; then
+              exit 0
+            fi
+
+            sleep 1
+          done
+
+          docker compose logs redis
           exit 1
 
       - name: Run tests
