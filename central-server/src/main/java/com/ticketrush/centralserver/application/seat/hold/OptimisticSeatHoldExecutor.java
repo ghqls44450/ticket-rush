@@ -7,6 +7,7 @@ import org.springframework.stereotype.Component;
 import com.ticketrush.centralserver.domain.seat.SeatHoldLockStrategy;
 import com.ticketrush.centralserver.domain.seat.SeatStatus;
 import com.ticketrush.centralserver.infrastructure.config.seat.SeatHoldProperties;
+import com.ticketrush.centralserver.infrastructure.metrics.SeatHoldMetrics;
 import com.ticketrush.centralserver.infrastructure.persistence.mapper.SeatQueryMapper;
 import com.ticketrush.centralserver.infrastructure.persistence.model.SeatVersionRow;
 
@@ -27,6 +28,7 @@ public class OptimisticSeatHoldExecutor implements SeatHoldExecutor {
 
 	private final SeatQueryMapper seatQueryMapper;
 	private final SeatHoldProperties seatHoldProperties;
+	private final SeatHoldMetrics seatHoldMetrics;
 
 	@Override
 	public SeatHoldLockStrategy strategy() {
@@ -52,6 +54,8 @@ public class OptimisticSeatHoldExecutor implements SeatHoldExecutor {
 			if (seatQueryMapper.holdSeatIfVersionMatches(seatId, seat.get().version()) == 1) {
 				return SeatHoldResult.HELD;
 			}
+
+			seatHoldMetrics.recordLockConflict();
 		}
 
 		return SeatHoldResult.REJECTED;

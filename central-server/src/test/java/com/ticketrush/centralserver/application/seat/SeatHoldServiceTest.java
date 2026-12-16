@@ -44,16 +44,21 @@ class SeatHoldServiceTest {
 	void setUp() {
 		meterRegistry = new SimpleMeterRegistry();
 		when(seatHoldExecutor.strategy()).thenReturn(STRATEGY);
+		SeatHoldProperties properties = new SeatHoldProperties(STRATEGY, 3, Duration.ofSeconds(3));
 		seatHoldService = new SeatHoldService(
 			List.of(seatHoldExecutor),
-			new SeatHoldProperties(STRATEGY, 3, Duration.ofSeconds(3)),
+			properties,
 			seatHoldCacheRepository,
-			new SeatHoldMetrics(meterRegistry)
+			new SeatHoldMetrics(meterRegistry, properties)
 		);
 	}
 
 	private double holdAttempts(String result) {
-		return meterRegistry.get("seat.hold.attempts").tag("result", result).counter().count();
+		return meterRegistry.get("seat.hold.attempts")
+			.tag("strategy", STRATEGY.name())
+			.tag("result", result)
+			.counter()
+			.count();
 	}
 
 	@Test
@@ -114,11 +119,13 @@ class SeatHoldServiceTest {
 	@DisplayName("설정한 전략의 구현체가 없으면 시작에 실패한다")
 	void 전략_구현체가_없으면_시작_실패() {
 
+		SeatHoldProperties properties = new SeatHoldProperties(STRATEGY, 3, Duration.ofSeconds(3));
+
 		assertThrows(IllegalStateException.class, () -> new SeatHoldService(
 			List.of(),
-			new SeatHoldProperties(STRATEGY, 3, Duration.ofSeconds(3)),
+			properties,
 			seatHoldCacheRepository,
-			new SeatHoldMetrics(meterRegistry)
+			new SeatHoldMetrics(meterRegistry, properties)
 		));
 	}
 }

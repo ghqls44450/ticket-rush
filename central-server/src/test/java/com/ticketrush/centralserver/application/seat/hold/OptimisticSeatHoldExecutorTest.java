@@ -15,8 +15,11 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import com.ticketrush.centralserver.domain.seat.SeatHoldLockStrategy;
 import com.ticketrush.centralserver.infrastructure.config.seat.SeatHoldProperties;
+import com.ticketrush.centralserver.infrastructure.metrics.SeatHoldMetrics;
 import com.ticketrush.centralserver.infrastructure.persistence.mapper.SeatQueryMapper;
 import com.ticketrush.centralserver.infrastructure.persistence.model.SeatVersionRow;
+
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 
 @ExtendWith(MockitoExtension.class)
 class OptimisticSeatHoldExecutorTest {
@@ -26,13 +29,19 @@ class OptimisticSeatHoldExecutorTest {
 	@Mock
 	private SeatQueryMapper seatQueryMapper;
 
+	private SimpleMeterRegistry meterRegistry;
+
 	private OptimisticSeatHoldExecutor executor;
 
 	@BeforeEach
 	void setUp() {
+		SeatHoldProperties properties =
+			new SeatHoldProperties(SeatHoldLockStrategy.OPTIMISTIC, MAX_RETRIES, Duration.ofSeconds(3));
+		meterRegistry = new SimpleMeterRegistry();
 		executor = new OptimisticSeatHoldExecutor(
 			seatQueryMapper,
-			new SeatHoldProperties(SeatHoldLockStrategy.OPTIMISTIC, MAX_RETRIES, Duration.ofSeconds(3))
+			properties,
+			new SeatHoldMetrics(meterRegistry, properties)
 		);
 	}
 
@@ -43,6 +52,7 @@ class OptimisticSeatHoldExecutorTest {
 		when(seatQueryMapper.holdSeatIfVersionMatches(1L, 0L)).thenReturn(1);
 
 		assertEquals(SeatHoldResult.HELD, executor.hold(1L));
+		assertEquals(0.0, lockConflicts());
 	}
 
 	@Test
@@ -55,6 +65,7 @@ class OptimisticSeatHoldExecutorTest {
 
 		assertEquals(SeatHoldResult.REJECTED, executor.hold(1L));
 		verify(seatQueryMapper, times(2)).findVersionById(1L);
+		assertEquals(1.0, lockConflicts());
 	}
 
 	@Test
@@ -67,6 +78,7 @@ class OptimisticSeatHoldExecutorTest {
 		when(seatQueryMapper.holdSeatIfVersionMatches(1L, 2L)).thenReturn(1);
 
 		assertEquals(SeatHoldResult.HELD, executor.hold(1L));
+		assertEquals(1.0, lockConflicts());
 	}
 
 	@Test
@@ -77,6 +89,7 @@ class OptimisticSeatHoldExecutorTest {
 
 		assertEquals(SeatHoldResult.REJECTED, executor.hold(1L));
 		verify(seatQueryMapper, times(MAX_RETRIES + 1)).holdSeatIfVersionMatches(1L, 0L);
+		assertEquals(MAX_RETRIES + 1, lockConflicts());
 	}
 
 	@Test
@@ -85,6 +98,10 @@ class OptimisticSeatHoldExecutorTest {
 		when(seatQueryMapper.findVersionById(999L)).thenReturn(Optional.empty());
 
 		assertEquals(SeatHoldResult.NOT_FOUND, executor.hold(999L));
+	}
+
+	private double lockConflicts() {
+		return meterRegistry.get("seat.hold.lock.conflicts").counter().count();
 	}
 
 	private SeatVersionRow seat(String status, Long version) {

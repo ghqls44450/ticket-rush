@@ -19,8 +19,11 @@ import org.springframework.transaction.support.TransactionOperations;
 import com.ticketrush.centralserver.domain.seat.SeatHoldLockStrategy;
 import com.ticketrush.centralserver.infrastructure.cache.SeatLockRepository;
 import com.ticketrush.centralserver.infrastructure.config.seat.SeatHoldProperties;
+import com.ticketrush.centralserver.infrastructure.metrics.SeatHoldMetrics;
 import com.ticketrush.centralserver.infrastructure.persistence.mapper.SeatQueryMapper;
 import com.ticketrush.centralserver.infrastructure.persistence.model.SeatRow;
+
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 
 @ExtendWith(MockitoExtension.class)
 class RedisLockSeatHoldExecutorTest {
@@ -33,15 +36,20 @@ class RedisLockSeatHoldExecutorTest {
 	@Mock
 	private SeatLockRepository seatLockRepository;
 
+	private SimpleMeterRegistry meterRegistry;
+
 	private RedisLockSeatHoldExecutor executor;
 
 	@BeforeEach
 	void setUp() {
+		SeatHoldProperties properties = new SeatHoldProperties(SeatHoldLockStrategy.REDIS_LOCK, 3, LOCK_TTL);
+		meterRegistry = new SimpleMeterRegistry();
 		executor = new RedisLockSeatHoldExecutor(
 			seatQueryMapper,
 			seatLockRepository,
-			new SeatHoldProperties(SeatHoldLockStrategy.REDIS_LOCK, 3, LOCK_TTL),
-			TransactionOperations.withoutTransaction()
+			properties,
+			TransactionOperations.withoutTransaction(),
+			new SeatHoldMetrics(meterRegistry, properties)
 		);
 	}
 
@@ -57,6 +65,7 @@ class RedisLockSeatHoldExecutorTest {
 		verify(seatLockRepository).tryLock(eq(1L), lockToken.capture(), eq(LOCK_TTL));
 		verify(seatQueryMapper).holdSeat(1L);
 		verify(seatLockRepository).unlock(1L, lockToken.getValue());
+		assertEquals(0.0, lockConflicts());
 	}
 
 	@Test
@@ -67,6 +76,7 @@ class RedisLockSeatHoldExecutorTest {
 		assertEquals(SeatHoldResult.REJECTED, executor.hold(1L));
 		verifyNoInteractions(seatQueryMapper);
 		verify(seatLockRepository, never()).unlock(anyLong(), anyString());
+		assertEquals(1.0, lockConflicts());
 	}
 
 	@Test
@@ -97,6 +107,10 @@ class RedisLockSeatHoldExecutorTest {
 		when(seatQueryMapper.findById(999L)).thenReturn(Optional.empty());
 
 		assertEquals(SeatHoldResult.NOT_FOUND, executor.hold(999L));
+	}
+
+	private double lockConflicts() {
+		return meterRegistry.get("seat.hold.lock.conflicts").counter().count();
 	}
 
 	private SeatRow seat(String status) {

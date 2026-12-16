@@ -10,6 +10,7 @@ import com.ticketrush.centralserver.domain.seat.SeatHoldLockStrategy;
 import com.ticketrush.centralserver.domain.seat.SeatStatus;
 import com.ticketrush.centralserver.infrastructure.cache.SeatLockRepository;
 import com.ticketrush.centralserver.infrastructure.config.seat.SeatHoldProperties;
+import com.ticketrush.centralserver.infrastructure.metrics.SeatHoldMetrics;
 import com.ticketrush.centralserver.infrastructure.persistence.mapper.SeatQueryMapper;
 import com.ticketrush.centralserver.infrastructure.persistence.model.SeatRow;
 
@@ -33,6 +34,7 @@ public class RedisLockSeatHoldExecutor implements SeatHoldExecutor {
 	private final SeatLockRepository seatLockRepository;
 	private final SeatHoldProperties seatHoldProperties;
 	private final TransactionOperations transactionOperations;
+	private final SeatHoldMetrics seatHoldMetrics;
 
 	@Override
 	public SeatHoldLockStrategy strategy() {
@@ -45,6 +47,7 @@ public class RedisLockSeatHoldExecutor implements SeatHoldExecutor {
 		String token = UUID.randomUUID().toString();
 
 		if (!seatLockRepository.tryLock(seatId, token, seatHoldProperties.redisLockTtl())) {
+			seatHoldMetrics.recordLockConflict();
 			return SeatHoldResult.REJECTED;
 		}
 
