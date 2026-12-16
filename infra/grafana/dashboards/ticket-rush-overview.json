@@ -284,6 +284,197 @@
     },
     {
       "type": "row",
+      "title": "락 전략 비교 (전략을 바꿔 재시작할 때마다 0부터 다시 센다)",
+      "id": 19,
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 5
+      },
+      "panels": []
+    },
+    {
+      "type": "stat",
+      "title": "전략별 점유 결과 (누적)",
+      "description": "seat_hold_attempts_total을 strategy, result로 나눈 누적값. 전략을 바꾸면 이전 전략의 값은 대시보드 시간 범위 안에서 마지막 값으로 남는다.",
+      "id": 20,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 6,
+        "w": 12,
+        "x": 0,
+        "y": 6
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "green"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "auto",
+        "justifyMode": "auto"
+      },
+      "targets": [
+        {
+          "expr": "sum by (strategy, result) (seat_hold_attempts_total{application=\"central-server\"})",
+          "legendFormat": "{{strategy}} {{result}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "전략별 락 충돌 (누적)",
+      "description": "seat_hold_lock_conflicts_total. OPTIMISTIC은 version 불일치(재시도마다 1), REDIS_LOCK은 락 획득 실패 횟수. CONDITIONAL_UPDATE와 PESSIMISTIC은 DB가 줄을 세우므로 항상 0이다.",
+      "id": 21,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 6,
+        "w": 4,
+        "x": 12,
+        "y": 6
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "green"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "auto",
+        "justifyMode": "auto"
+      },
+      "targets": [
+        {
+          "expr": "sum by (strategy) (seat_hold_lock_conflicts_total{application=\"central-server\"})",
+          "legendFormat": "{{strategy}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "락 충돌 추이 (초당)",
+      "description": "전략별 초당 락 충돌 수. 짧은 버스트는 rate 창에 평균되어 낮게 보인다.",
+      "id": 22,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 6,
+        "w": 8,
+        "x": 16,
+        "y": 6
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "max",
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "expr": "sum by (strategy) (rate(seat_hold_lock_conflicts_total{application=\"central-server\"}[$__rate_interval]))",
+          "legendFormat": "{{strategy}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "row",
       "title": "처리량과 응답 시간",
       "id": 6,
       "collapsed": false,
@@ -291,7 +482,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 5
+        "y": 12
       },
       "panels": []
     },
@@ -308,7 +499,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 6
+        "y": 13
       },
       "fieldConfig": {
         "defaults": {
@@ -366,7 +557,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 6
+        "y": 13
       },
       "fieldConfig": {
         "defaults": {
@@ -442,7 +633,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 14
+        "y": 21
       },
       "fieldConfig": {
         "defaults": {
@@ -500,7 +691,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 14
+        "y": 21
       },
       "fieldConfig": {
         "defaults": {
@@ -554,7 +745,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 22
+        "y": 29
       },
       "panels": []
     },
@@ -571,7 +762,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 23
+        "y": 30
       },
       "fieldConfig": {
         "defaults": {
@@ -647,7 +838,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 23
+        "y": 30
       },
       "fieldConfig": {
         "defaults": {
@@ -705,7 +896,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 31
+        "y": 38
       },
       "fieldConfig": {
         "defaults": {
@@ -763,7 +954,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 31
+        "y": 38
       },
       "fieldConfig": {
         "defaults": {
@@ -817,7 +1008,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 39
+        "y": 46
       },
       "panels": []
     },
@@ -834,7 +1025,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 40
+        "y": 47
       },
       "fieldConfig": {
         "defaults": {
@@ -892,7 +1083,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 40
+        "y": 47
       },
       "fieldConfig": {
         "defaults": {

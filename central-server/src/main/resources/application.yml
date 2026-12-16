@@ -20,3 +20,11 @@ management:
       # P95/P99를 Prometheus의 histogram_quantile로 계산할 수 있도록 bucket을 노출한다.
       percentiles-histogram:
         http.server.requests: true
+
+app:
+  seat-hold:
+    # 좌석 점유 락 전략: CONDITIONAL_UPDATE | PESSIMISTIC | OPTIMISTIC | REDIS_LOCK
+    # 서버 시작 때 한 번 정해진다. 바꾸려면 재시작한다.
+    lock-strategy: ${SEAT_HOLD_LOCK_STRATEGY:CONDITIONAL_UPDATE}
+    optimistic-max-retries: ${SEAT_HOLD_OPTIMISTIC_MAX_RETRIES:3}
+    redis-lock-ttl: ${SEAT_HOLD_REDIS_LOCK_TTL:3s}

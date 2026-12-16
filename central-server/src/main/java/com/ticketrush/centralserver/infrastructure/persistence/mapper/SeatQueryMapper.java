@@ -8,6 +8,7 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
 import com.ticketrush.centralserver.infrastructure.persistence.model.SeatRow;
+import com.ticketrush.centralserver.infrastructure.persistence.model.SeatVersionRow;
 
 @Mapper
 public interface SeatQueryMapper {
@@ -21,6 +22,10 @@ public interface SeatQueryMapper {
 	Optional<SeatRow> findByIdForUpdate(@Param("seatId") Long seatId);
 
 	int holdSeatIfAvailable(@Param("seatId") Long seatId);
+
+	Optional<SeatVersionRow> findVersionById(@Param("seatId") Long seatId);
+
+	int holdSeatIfVersionMatches(@Param("seatId") Long seatId, @Param("version") Long version);
 
 	int confirmSeat(@Param("seatId") Long seatId);
 

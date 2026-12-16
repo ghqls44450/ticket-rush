@@ -83,6 +83,7 @@ services:
       DB_SLAVE2_HOST: mysql-slave-2
       REDIS_HOST: redis
       REDIS_PORT: 6379
+      SEAT_HOLD_LOCK_STRATEGY: ${SEAT_HOLD_LOCK_STRATEGY:-CONDITIONAL_UPDATE}
     ports:
       - "18080:8080"
     networks:

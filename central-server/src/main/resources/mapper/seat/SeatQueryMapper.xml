@@ -33,7 +33,8 @@
     <update id="holdSeat">
         UPDATE seat
             SET status = 'HELD',
-                held_at = CURRENT_TIMESTAMP
+                held_at = CURRENT_TIMESTAMP,
+                version = version + 1
         WHERE id = #{seatId}
     </update>
 
@@ -52,15 +53,36 @@
     <update id="holdSeatIfAvailable">
         UPDATE seat
             SET status = 'HELD',
-                held_at = CURRENT_TIMESTAMP
+                held_at = CURRENT_TIMESTAMP,
+                version = version + 1
         WHERE id = #{seatId}
           AND status = 'AVAILABLE'
+    </update>
+
+    <select id="findVersionById" resultType="com.ticketrush.centralserver.infrastructure.persistence.model.SeatVersionRow">
+        SELECT
+            id,
+            status,
+            version
+        FROM seat
+        WHERE id = #{seatId}
+    </select>
+
+    <!-- Optimistic Lock: 상태 검사는 애플리케이션에서 하고, DB는 읽은 뒤로 행이 바뀌지 않았는지만 version으로 확인한다. -->
+    <update id="holdSeatIfVersionMatches">
+        UPDATE seat
+            SET status = 'HELD',
+                held_at = CURRENT_TIMESTAMP,
+                version = version + 1
+        WHERE id = #{seatId}
+          AND version = #{version}
     </update>
 
     <update id="confirmSeat">
         UPDATE seat
             SET status = 'CONFIRMED',
-                held_at = NULL
+                held_at = NULL,
+                version = version + 1
         WHERE id = #{seatId}
           AND status = 'HELD'
     </update>
@@ -68,7 +90,8 @@
     <update id="releaseSeat">
         UPDATE seat
             SET status = 'AVAILABLE',
-                held_at = NULL
+                held_at = NULL,
+                version = version + 1
         WHERE id = #{seatId}
           AND status = 'HELD'
     </update>
