@@ -33,7 +33,8 @@
     <update id="holdSeat">
         UPDATE seat
             SET status = 'HELD',
-                held_at = CURRENT_TIMESTAMP
+                held_at = CURRENT_TIMESTAMP,
+                version = version + 1
         WHERE id = #{seatId}
     </update>
 
@@ -52,7 +53,8 @@
     <update id="holdSeatIfAvailable">
         UPDATE seat
             SET status = 'HELD',
-                held_at = CURRENT_TIMESTAMP
+                held_at = CURRENT_TIMESTAMP,
+                version = version + 1
         WHERE id = #{seatId}
           AND status = 'AVAILABLE'
     </update>
@@ -60,7 +62,8 @@
     <update id="confirmSeat">
         UPDATE seat
             SET status = 'CONFIRMED',
-                held_at = NULL
+                held_at = NULL,
+                version = version + 1
         WHERE id = #{seatId}
           AND status = 'HELD'
     </update>
@@ -68,7 +71,8 @@
     <update id="releaseSeat">
         UPDATE seat
             SET status = 'AVAILABLE',
-                held_at = NULL
+                held_at = NULL,
+                version = version + 1
         WHERE id = #{seatId}
           AND status = 'HELD'
     </update>

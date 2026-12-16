@@ -49,6 +49,8 @@ CREATE TABLE seat (
     status VARCHAR(20) NOT NULL DEFAULT 'AVAILABLE',
     price INT NOT NULL,
     held_at DATETIME DEFAULT NULL,
+    -- Optimistic Lock 점유 전략용. 좌석 행을 바꾸는 모든 UPDATE가 1씩 올린다.
+    version BIGINT NOT NULL DEFAULT 0,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     INDEX idx_schedule_status (schedule_id, status),
     INDEX idx_status_held (status, held_at),
