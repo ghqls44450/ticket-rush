@@ -207,7 +207,7 @@ for strategy in "${STRATEGIES[@]}"; do
 done
 
 # 측정이 끝나면 기본 전략으로 되돌린다.
-start_central_server CONDITIONAL_UPDATE
+start_central_server OPTIMISTIC
 
 # ---------------------------------------------------------------
 # 요약

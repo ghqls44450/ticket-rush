@@ -25,6 +25,7 @@ app:
   seat-hold:
     # 좌석 점유 락 전략: CONDITIONAL_UPDATE | PESSIMISTIC | OPTIMISTIC | REDIS_LOCK
     # 서버 시작 때 한 번 정해진다. 바꾸려면 재시작한다.
-    lock-strategy: ${SEAT_HOLD_LOCK_STRATEGY:CONDITIONAL_UPDATE}
+    # 기본값 OPTIMISTIC: 락 전략별 부하 측정(#66) 결과로 정했다. 근거는 docs/domain/concurrency-strategy.md
+    lock-strategy: ${SEAT_HOLD_LOCK_STRATEGY:OPTIMISTIC}
     optimistic-max-retries: ${SEAT_HOLD_OPTIMISTIC_MAX_RETRIES:3}
     redis-lock-ttl: ${SEAT_HOLD_REDIS_LOCK_TTL:3s}

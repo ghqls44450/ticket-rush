@@ -41,7 +41,7 @@
 | `SEAT_ID_START` | `1` | 첫 좌석 ID |
 | `CENTRAL_SERVER_URL` | `http://localhost:18080` | central-server 주소 |
 
-스크립트는 central-server 이미지를 다시 빌드하고 전략마다 컨테이너를 다시 만든다. 끝나면 `CONDITIONAL_UPDATE`로 되돌린다.
+스크립트는 central-server 이미지를 다시 빌드하고 전략마다 컨테이너를 다시 만든다. 끝나면 기본 전략 `OPTIMISTIC`으로 되돌린다.
 
 ## 결과
 
