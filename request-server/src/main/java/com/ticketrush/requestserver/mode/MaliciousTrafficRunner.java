@@ -4,7 +4,6 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
 
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
@@ -57,8 +56,7 @@ public class MaliciousTrafficRunner {
 		AtomicInteger successCount = new AtomicInteger();
 		AtomicInteger rejectedCount = new AtomicInteger();
 		AtomicInteger failureCount = new AtomicInteger();
-		AtomicLong totalElapsedMs = new AtomicLong();
-		AtomicLong maxElapsedMs = new AtomicLong();
+		LatencyRecorder latencyRecorder = new LatencyRecorder();
 
 		log.info("MALICIOUS 모드 시작 - requestCount={}, targetSeatId={}, concurrency={}",
 			requestCount, targetSeatId, concurrency);
@@ -73,13 +71,13 @@ public class MaliciousTrafficRunner {
 
 					try {
 						CentralServerResponse response = centralServerClient.holdSeat(targetSeatId);
-						long elapsedMs = recordElapsed(startedAt, totalElapsedMs, maxElapsedMs);
+						long elapsedMs = recordElapsed(startedAt, latencyRecorder);
 
 						successCount.incrementAndGet();
 						log.info("MALICIOUS 점유 성공 - requestIndex={}, seatId={}, statusCode={}, elapsedMs={}",
 							requestIndex + 1, targetSeatId, response.statusCode(), elapsedMs);
 					} catch (WebClientResponseException e) {
-						long elapsedMs = recordElapsed(startedAt, totalElapsedMs, maxElapsedMs);
+						long elapsedMs = recordElapsed(startedAt, latencyRecorder);
 
 						if (isHoldRejected(e)) {
 							rejectedCount.incrementAndGet();
@@ -93,7 +91,7 @@ public class MaliciousTrafficRunner {
 							requestIndex + 1, targetSeatId, e.getStatusCode().value(), elapsedMs,
 							e.getResponseBodyAsString());
 					} catch (Exception e) {
-						long elapsedMs = recordElapsed(startedAt, totalElapsedMs, maxElapsedMs);
+						long elapsedMs = recordElapsed(startedAt, latencyRecorder);
 
 						failureCount.incrementAndGet();
 						log.warn("MALICIOUS 요청 실패 - requestIndex={}, seatId={}, elapsedMs={}, message={}",
@@ -108,24 +106,32 @@ public class MaliciousTrafficRunner {
 			});
 		}
 
+		long startedAt = System.nanoTime();
 		try {
 			startLatch.countDown();
 			awaitDone(doneLatch);
 		} finally {
 			executorService.shutdown();
 		}
+		long durationMs = TrafficThroughput.elapsedMs(startedAt);
 
-		long averageElapsedMs = totalElapsedMs.get() / requestCount;
+		LatencyRecorder.Summary latency = latencyRecorder.summarize();
 
 		log.info(
-			"MALICIOUS 모드 종료 - requestCount={}, targetSeatId={}, successCount={}, rejectedCount={}, failureCount={}, averageElapsedMs={}, maxElapsedMs={}",
+			"MALICIOUS 모드 종료 - requestCount={}, targetSeatId={}, successCount={}, rejectedCount={}, failureCount={}, "
+				+ "durationMs={}, tps={}, averageElapsedMs={}, maxElapsedMs={}, p50Ms={}, p95Ms={}, p99Ms={}",
 			requestCount,
 			targetSeatId,
 			successCount.get(),
 			rejectedCount.get(),
 			failureCount.get(),
-			averageElapsedMs,
-			maxElapsedMs.get()
+			durationMs,
+			TrafficThroughput.tps(requestCount, durationMs),
+			latency.averageMs(),
+			latency.maxMs(),
+			latency.p50Ms(),
+			latency.p95Ms(),
+			latency.p99Ms()
 		);
 
 		if (successCount.get() > 1) {
@@ -150,10 +156,9 @@ public class MaliciousTrafficRunner {
 		}
 	}
 
-	private long recordElapsed(long startedAt, AtomicLong totalElapsedMs, AtomicLong maxElapsedMs) {
-		long elapsedMs = (System.nanoTime() - startedAt) / 1_000_000;
-		totalElapsedMs.addAndGet(elapsedMs);
-		maxElapsedMs.updateAndGet(current -> Math.max(current, elapsedMs));
+	private long recordElapsed(long startedAt, LatencyRecorder latencyRecorder) {
+		long elapsedMs = TrafficThroughput.elapsedMs(startedAt);
+		latencyRecorder.record(elapsedMs);
 		return elapsedMs;
 	}
 

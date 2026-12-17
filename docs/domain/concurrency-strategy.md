@@ -2,6 +2,9 @@
 
 좌석 점유 기능은 같은 좌석에 여러 요청이 동시에 들어오는 상황을 전제로 설계한다. 이 문서는 좌석 임시 점유와 예매 확정 흐름에서 비교할 동시성 제어 전략과 검증 기준을 정리한다.
 
+> **현재 결정**: 좌석 점유의 기본 전략은 `OPTIMISTIC`이다. 네 전략을 같은 트래픽으로 측정한 결과와 선택 근거는 [락 전략 측정 결과](#락-전략-측정-결과)에 있다.
+> 예매 확정과 해제는 `SELECT ... FOR UPDATE`(Pessimistic Lock)를 그대로 쓴다.
+
 ## 문제 시나리오
 
 예매 오픈 시점에는 같은 회차의 같은 좌석에 여러 사용자의 요청이 동시에 들어올 수 있다. 이때 하나의 좌석은 한 명의 사용자에게만 점유되어야 한다.
@@ -138,6 +141,79 @@ Redis 락 획득 -> DB 상태 확인 및 변경 -> Redis 락 해제
 - P95/P99 응답 시간
 - lock wait timeout 또는 deadlock 발생 수
 - Redis 락 획득 실패 수
+
+## 락 전략 측정 결과
+
+### 측정 조건
+
+- 환경: 로컬 한 대(Apple Silicon, Docker Desktop). central-server 1개, MySQL master, Redis를 컨테이너로 띄우고, request-server는 호스트에서 실행했다.
+- 데이터: 좌석 10만 건. 매 실행은 처음 쓰는 `AVAILABLE` 좌석을 쓴다.
+- 절차: `scripts/lock-benchmark/run.sh`. 전략마다 central-server를 다시 띄우고 워밍업 BURST 500건을 보낸 뒤, BURST와 MALICIOUS를 번갈아 3라운드 실행했다.
+- 응답 시간과 TPS는 request-server가 잰 요청 왕복 시간이다. 측정 전에 커넥션을 미리 열어 클라이언트 기동 비용을 뺐다.
+- 원본: `scripts/lock-benchmark/output/20261218-080208/` (`runs.tsv`, `summary.md`)
+
+| 시나리오 | 조건 | 보는 것 |
+|---|---|---|
+| BURST | 서로 다른 좌석 2,000개, concurrency 100 | 경쟁이 없을 때 전략이 더하는 비용 |
+| MALICIOUS | 좌석 1개에 300건, concurrency 100 | 경쟁이 심할 때 정합성, 응답 시간, 충돌 비용 |
+
+### 결과 (3라운드 평균)
+
+BURST, 요청 2,000건:
+
+| 전략 | TPS | 평균 | P50 | P95 | P99 | 최대 |
+|---|---:|---:|---:|---:|---:|---:|
+| CONDITIONAL_UPDATE | 1020 | 95ms | 93ms | 152ms | 189ms | 299ms |
+| PESSIMISTIC | 978 | 99ms | 95ms | 155ms | 229ms | 311ms |
+| OPTIMISTIC | 1086 | 88ms | 75ms | 200ms | 279ms | 503ms |
+| REDIS_LOCK | 908 | 106ms | 105ms | 155ms | 220ms | 358ms |
+
+MALICIOUS, 요청 300건:
+
+| 전략 | TPS | 평균 | P50 | P95 | P99 | 최대 | 락 충돌 (3라운드 합계) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| CONDITIONAL_UPDATE | 1099 | 78ms | 80ms | 148ms | 176ms | 213ms | 0 |
+| PESSIMISTIC | 1349 | 60ms | 58ms | 130ms | 144ms | 183ms | 0 |
+| OPTIMISTIC | 2312 | 29ms | 29ms | 46ms | 52ms | 56ms | 31 |
+| REDIS_LOCK | 2171 | 34ms | 34ms | 54ms | 61ms | 65ms | 828 |
+
+정합성: 네 전략 모두 MALICIOUS 12회 실행에서 성공이 매번 정확히 1건이었다. 오류 응답은 0건이었고, request-server의 성공 수와 central-server의 `seat_hold_attempts_total{result="success"}` 증가량이 모든 실행에서 같았다.
+
+### 해석
+
+**경쟁이 없으면 전략 차이는 측정 오차 안이다.** 같은 전략도 라운드마다 BURST TPS가 840~1,150 사이로 흔들렸다. 좌석마다 요청이 하나뿐이라 어느 전략도 기다리거나 충돌하지 않는다. 남는 차이는 요청 하나가 치르는 고정 비용이다.
+
+- `REDIS_LOCK`은 락 획득(`SET NX`)과 해제(Lua)로 Redis를 두 번 더 오가서 평균이 약 10ms 길었다.
+- `OPTIMISTIC`은 평균과 P50은 가장 낮지만 P95/P99와 최대가 가장 높았다. 트랜잭션 없이 조회와 UPDATE를 따로 실행해, 요청 하나가 커넥션 풀에서 커넥션을 두 번 얻기 때문으로 추정한다. concurrency 100에 풀이 작으면 두 번째 획득에서 기다리는 요청이 생긴다. (커넥션 획득 시간을 따로 확인하지는 않았다)
+
+**경쟁이 심하면 진 요청을 어떻게 거절하느냐에서 갈린다.** 300건 중 299건은 결국 거절되므로, 거절 경로의 비용이 전체 응답 시간을 정한다.
+
+- `CONDITIONAL_UPDATE`, `PESSIMISTIC`: 진 요청도 같은 좌석 행의 잠금을 기다린 뒤 거절된다. `UPDATE ... WHERE status = 'AVAILABLE'`은 0건을 바꿔도 InnoDB가 그 행에 배타 잠금을 잡고, `SELECT ... FOR UPDATE`는 당연히 잠금을 기다린다. 거절이 한 줄로 처리돼 P95가 130~150ms까지 늘었다.
+- `OPTIMISTIC`: 진 요청은 잠금 없는 일반 SELECT로 `HELD`를 보고 바로 거절된다. 이 SELECT는 InnoDB의 consistent read라 행 잠금을 기다리지 않는다. version이 실제로 충돌한 경우는 라운드당 약 10건뿐이었고, 대부분은 첫 조회에서 이미 `HELD`를 봤다.
+- `REDIS_LOCK`: 진 요청 897건 중 828건이 Redis에서 락을 얻지 못해 DB에 가지 않고 거절됐다. 나머지는 앞 요청이 락을 푼 뒤 락을 얻어 DB에서 `HELD`를 보고 거절됐다.
+- `CONDITIONAL_UPDATE`의 1라운드만 평균 110ms로 튀었다. 2, 3라운드(64ms, 60ms)는 `PESSIMISTIC`(58ms, 55ms)과 비슷했다.
+
+### 선택: OPTIMISTIC
+
+티켓 오픈에서 실제로 부하가 몰리는 곳은 인기 좌석 경쟁이다. 이 상황에서 `OPTIMISTIC`이 가장 빨랐다. TPS는 약 2.1배, P95는 약 1/3이었다. 추가 인프라 없이 DB만으로 정합성을 보장한다.
+
+| 후보 | 고르지 않은 이유 |
+|---|---|
+| `CONDITIONAL_UPDATE` | 가장 단순하지만, 경쟁 시 진 요청이 모두 행 잠금을 기다린다 |
+| `PESSIMISTIC` | 경쟁 시 `CONDITIONAL_UPDATE`와 같은 이유로 느리다. 잠금 순서를 잘못 잡으면 데드락 위험도 있다 |
+| `REDIS_LOCK` | 경쟁 시 `OPTIMISTIC`과 비슷하게 빠르다. 하지만 정합성이 Redis 락에만 달려 있어, 락 TTL이 트랜잭션보다 먼저 끝나거나 Redis가 멈추면 보호가 깨지거나 점유가 실패한다. 경쟁이 없을 때도 요청마다 Redis 왕복 비용이 든다 |
+
+감수하는 점:
+
+- 경쟁이 없을 때 P99와 최대 응답 시간이 다른 전략보다 높다. 커넥션을 두 번 얻는 구조 때문이라면, HikariCP 풀 크기 조정이나 커넥션 획득 시간 확인으로 후속 검증한다.
+- 재시도 횟수(`optimistic-max-retries`, 기본 3)를 다 쓰면 아직 `AVAILABLE`인 좌석도 거절될 수 있다. 이번 측정에서 version 충돌은 라운드당 약 10건이었고, 재시도를 다 써서 거절된 경우는 관측하지 못했다. (재시도 소진을 따로 세는 지표는 없다)
+
+### 한계와 다시 측정할 조건
+
+- 로컬 한 대에서 클라이언트와 서버가 CPU를 나눠 썼다. 절대값보다 전략 간 상대 차이로 읽는다.
+- 전략마다 3라운드뿐이고, MALICIOUS 한 번은 0.1~0.4초 만에 끝나는 짧은 부하다.
+- central-server가 하나다. 인스턴스가 여러 개면 `REDIS_LOCK`의 의미(DB 앞단에서 경쟁을 끊는 역할)와 커넥션 풀 경합이 달라질 수 있다.
+- 소수 인기 좌석에 요청이 몰리는 시나리오(좌석 여러 개 × 경쟁)는 측정하지 않았다.
 
 ## 후속 구현 이슈 분리 기준
 

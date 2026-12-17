@@ -4,7 +4,6 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
 
 import org.springframework.stereotype.Component;
 
@@ -46,8 +45,7 @@ public class BurstTrafficRunner {
 
 		AtomicInteger successCount = new AtomicInteger();
 		AtomicInteger failureCount = new AtomicInteger();
-		AtomicLong totalElapsedMs = new AtomicLong();
-		AtomicLong maxElapsedMs = new AtomicLong();
+		LatencyRecorder latencyRecorder = new LatencyRecorder();
 
 		log.info("BURST 모드 시작 - requestCount={}, seatIdStart={}, concurrency={}",
 			requestCount, seatIdStart, concurrency);
@@ -67,16 +65,14 @@ public class BurstTrafficRunner {
 						long elapsedMs = (System.nanoTime() - startedAt) / 1_000_000;
 
 						successCount.incrementAndGet();
-						totalElapsedMs.addAndGet(elapsedMs);
-						maxElapsedMs.updateAndGet(current -> Math.max(current, elapsedMs));
+						latencyRecorder.record(elapsedMs);
 						log.info("BURST 요청 성공 - requestIndex={}, seatId={}, statusCode={}, elapsedMs={}",
 							requestIndex + 1, seatId, response.statusCode(), elapsedMs);
 					} catch (Exception e) {
 						long elapsedMs = (System.nanoTime() - startedAt) / 1_000_000;
 
 						failureCount.incrementAndGet();
-						totalElapsedMs.addAndGet(elapsedMs);
-						maxElapsedMs.updateAndGet(current -> Math.max(current, elapsedMs));
+						latencyRecorder.record(elapsedMs);
 
 						log.warn("BURST 요청 실패 - requestIndex={}, seatId={}, elapsedMs={}, message={}",
 							requestIndex + 1, seatId, elapsedMs, e.getMessage());
@@ -90,24 +86,30 @@ public class BurstTrafficRunner {
 			});
 		}
 
+		long startedAt = System.nanoTime();
 		try {
 			startLatch.countDown();
 			awaitDone(doneLatch);
 		} finally {
 			executorService.shutdown();
 		}
+		long durationMs = TrafficThroughput.elapsedMs(startedAt);
 
-		long averageElapsedMs = requestCount > 0
-			? totalElapsedMs.get() / requestCount
-			: 0;
+		LatencyRecorder.Summary latency = latencyRecorder.summarize();
 
 		log.info(
-			"BURST 모드 종료 - requestCount={}, successCount={}, failureCount={}, averageElapsedMs={}, maxElapsedMs={}",
+			"BURST 모드 종료 - requestCount={}, successCount={}, failureCount={}, durationMs={}, tps={}, "
+				+ "averageElapsedMs={}, maxElapsedMs={}, p50Ms={}, p95Ms={}, p99Ms={}",
 			requestCount,
 			successCount.get(),
 			failureCount.get(),
-			averageElapsedMs,
-			maxElapsedMs.get()
+			durationMs,
+			TrafficThroughput.tps(requestCount, durationMs),
+			latency.averageMs(),
+			latency.maxMs(),
+			latency.p50Ms(),
+			latency.p95Ms(),
+			latency.p99Ms()
 		);
 	}
 
