@@ -133,9 +133,9 @@ Compose로 띄운 `central-server` 컨테이너가 `18080`을 쓰고 있다면 �
 
 | 전략 | 동작 | 경쟁에서 진 요청 |
 |---|---|---|
-| `CONDITIONAL_UPDATE` (기본) | `UPDATE ... WHERE status = 'AVAILABLE'` 한 번으로 검사와 변경을 같이 한다 | 0건 UPDATE로 바로 거절 |
+| `CONDITIONAL_UPDATE` | `UPDATE ... WHERE status = 'AVAILABLE'` 한 번으로 검사와 변경을 같이 한다 | 앞 요청의 행 잠금이 풀릴 때까지 기다린 뒤 0건 UPDATE로 거절 |
 | `PESSIMISTIC` | `SELECT ... FOR UPDATE`로 행을 잠그고 상태를 검사한 뒤 바꾼다 | 앞 트랜잭션이 끝날 때까지 기다렸다가 HELD를 보고 거절 |
-| `OPTIMISTIC` | 잠금 없이 `version`을 읽고 `UPDATE ... WHERE version = 읽은값`으로 바꾼다 | version이 달라 0건이면 다시 읽어 재시도(기본 3회). HELD를 보거나 재시도를 다 쓰면 거절 |
+| `OPTIMISTIC` (기본) | 잠금 없이 `version`을 읽고 `UPDATE ... WHERE version = 읽은값`으로 바꾼다 | version이 달라 0건이면 다시 읽어 재시도(기본 3회). HELD를 보거나 재시도를 다 쓰면 거절 |
 | `REDIS_LOCK` | Redis `SET seat:lock:{id} NX`로 락을 얻은 요청만 DB를 검사하고 바꾼다. 커밋 뒤 내 token일 때만 락을 푼다 | 락을 못 얻으면 기다리지 않고 거절 |
 
 `OPTIMISTIC`은 의도적으로 트랜잭션 없이 실행한다. MySQL 기본 격리 수준(REPEATABLE READ)에서는 한 트랜잭션 안에서 다시 읽어도 처음 읽은 스냅샷이 보여서, 재시도해도 계속 예전 version을 읽기 때문이다.
@@ -143,15 +143,15 @@ Compose로 띄운 `central-server` 컨테이너가 `18080`을 쓰고 있다면 �
 ### 전략 바꾸기
 
 ```bash
-SEAT_HOLD_LOCK_STRATEGY=OPTIMISTIC docker compose up -d --build central-server
+SEAT_HOLD_LOCK_STRATEGY=PESSIMISTIC docker compose up -d --build central-server
 docker compose logs central-server | grep "락 전략"
 ```
 
-변수 없이 다시 띄우면 `CONDITIONAL_UPDATE`로 돌아간다.
+변수 없이 다시 띄우면 기본값 `OPTIMISTIC`으로 돌아간다.
 
 | 환경 변수 | 설정 키 | 기본값 |
 |---|---|---|
-| `SEAT_HOLD_LOCK_STRATEGY` | `app.seat-hold.lock-strategy` | `CONDITIONAL_UPDATE` |
+| `SEAT_HOLD_LOCK_STRATEGY` | `app.seat-hold.lock-strategy` | `OPTIMISTIC` |
 | `SEAT_HOLD_OPTIMISTIC_MAX_RETRIES` | `app.seat-hold.optimistic-max-retries` | `3` |
 | `SEAT_HOLD_REDIS_LOCK_TTL` | `app.seat-hold.redis-lock-ttl` | `3s` |
 
@@ -169,6 +169,17 @@ docker compose exec mysql-master mysql -uroot -prootpassword ticket \
 ### 전략별 부하 측정
 
 `scripts/lock-benchmark/run.sh`가 전략마다 central-server를 다시 띄우고 같은 BURST, MALICIOUS를 보내 결과 표를 만든다. 사용법은 [scripts/lock-benchmark/README.md](scripts/lock-benchmark/README.md)를 본다.
+
+로컬 측정(3회 평균) 결과, 경쟁이 없는 BURST에서는 네 전략의 차이가 측정 오차 안이었고, 좌석 하나에 몰리는 MALICIOUS에서 차이가 났다.
+
+| 전략 | BURST TPS | BURST P95 | MALICIOUS TPS | MALICIOUS P95 |
+|---|---:|---:|---:|---:|
+| CONDITIONAL_UPDATE | 1020 | 152ms | 1099 | 148ms |
+| PESSIMISTIC | 978 | 155ms | 1349 | 130ms |
+| OPTIMISTIC | 1086 | 200ms | 2312 | 46ms |
+| REDIS_LOCK | 908 | 155ms | 2171 | 54ms |
+
+이 결과로 기본 전략을 `OPTIMISTIC`으로 정했다. 해석과 선택 근거는 [docs/domain/concurrency-strategy.md](docs/domain/concurrency-strategy.md#락-전략-측정-결과)에 있다.
 
 ### 검증
 
@@ -324,7 +335,7 @@ HTTP 상태코드만으로는 "이미 점유된 좌석이라 거절"과 "잘못�
 | `BURST` | 점유 성공 누적이 `request-count`만큼 늘어난다. TPS 봉우리, P95/P99, master 커넥션 획득 시간을 본다 |
 | `MALICIOUS` | 점유 성공 누적이 **정확히 1** 늘고, 점유 거절 누적이 `request-count - 1` 늘어난다. 성공이 2 이상 늘면 중복 점유다 |
 
-참고로 로컬(Apple Silicon, Docker Desktop)에서 BURST 2,000건(concurrency 100)을 보냈을 때 TPS 최대 약 153 req/s, 점유 API P50 89ms, P95 281ms, P99 432ms, master 커넥션 획득 시간 평균 최대 약 97ms였다.
+참고로 로컬(Apple Silicon, Docker Desktop)에서 BURST 2,000건(concurrency 100)은 약 2초 만에 끝난다. request-server 요약 기준 TPS 약 1,000, P95 약 150~200ms다(전략별 값은 [전략별 부하 측정](#전략별-부하-측정)). Grafana TPS 패널은 `rate` 구간(약 20초) 평균이라 최대 140~150 req/s 정도로 낮게 보인다.
 
 ### 알아둘 점
 
