@@ -166,6 +166,10 @@ docker compose exec mysql-master mysql -uroot -prootpassword ticket \
   -e "ALTER TABLE seat ADD COLUMN version BIGINT NOT NULL DEFAULT 0 AFTER held_at, ALGORITHM=INSTANT"
 ```
 
+### 전략별 부하 측정
+
+`scripts/lock-benchmark/run.sh`가 전략마다 central-server를 다시 띄우고 같은 BURST, MALICIOUS를 보내 결과 표를 만든다. 사용법은 [scripts/lock-benchmark/README.md](scripts/lock-benchmark/README.md)를 본다.
+
 ### 검증
 
 - `SeatHoldConcurrencyTest`가 네 전략 각각에 30개 스레드로 같은 좌석을 동시에 점유해, 성공 1건, 거절 29건, `version` 1, Redis 락 키 없음을 확인한다. 실제 MySQL과 Redis가 필요하다.
@@ -227,7 +231,7 @@ cd request-server
 모드가 끝나면 아래 형태의 요약 로그를 남긴다.
 
 ```text
-MALICIOUS 모드 종료 - requestCount=100, targetSeatId=21023, successCount=1, rejectedCount=99, failureCount=0, averageElapsedMs=274, maxElapsedMs=336
+MALICIOUS 모드 종료 - requestCount=50, targetSeatId=91222, successCount=1, rejectedCount=49, failureCount=0, durationMs=66, tps=757.6, averageElapsedMs=36, maxElapsedMs=54, p50Ms=38, p95Ms=48, p99Ms=54
 ```
 
 | 항목 | 의미 |
@@ -235,7 +239,12 @@ MALICIOUS 모드 종료 - requestCount=100, targetSeatId=21023, successCount=1, 
 | `successCount` | 2xx 응답으로 점유에 성공한 요청 수 |
 | `rejectedCount` | `MALICIOUS` 전용. `error.code=SEAT_CANNOT_BE_HELD`로 정상 거절된 요청 수 |
 | `failureCount` | 타임아웃, 연결 실패, 그 밖의 4xx/5xx 등 오류 요청 수 |
+| `durationMs`, `tps` | 모든 요청이 동시에 출발한 순간부터 마지막 응답까지 걸린 시간과 초당 처리량. JVM 기동 시간은 들어가지 않는다 |
 | `averageElapsedMs`, `maxElapsedMs` | 요청 하나의 왕복 시간 평균과 최댓값 |
+| `p50Ms`, `p95Ms`, `p99Ms` | 요청 왕복 시간의 백분위수. 모든 값을 정렬해 구한 정확한 값이다 (Prometheus는 bucket으로 근사) |
+
+`BURST`와 `MALICIOUS`는 측정 전에 동시 요청 수만큼 `/actuator/health`를 보내 커넥션을 미리 연다.
+새 JVM의 첫 요청은 DNS 조회, Netty 초기화, TCP 연결을 기다리는데, 동시에 출발한 요청이 모두 이 비용을 치러 응답 시간이 서버와 무관하게 약 250ms 늘어나기 때문이다.
 
 `MALICIOUS`에서 `successCount`가 2 이상이면 중복 점유가 발생한 것이므로 `ERROR` 로그를 남긴다.
 `successCount`가 0이면 대상 좌석이 이미 `HELD`/`CONFIRMED` 상태였을 가능성이 크다. 점유된 좌석은 스케줄러가 5분 경과 후(1분 주기) `AVAILABLE`로 복구하므로, 바로 다시 실험하려면 `traffic.seat-id-start`를 바꾼다.
